@@ -5,6 +5,14 @@
 # Between eigenvectors computed on two independent halves (m = n/2) the expected overlap is 1 - A_k(n/2).
 # Close eigenvalues mix; the subspace G they span has expected tr(P1 P2)/|G| = 1 - (2/|G|) sum_{k in G} A_k^out,
 # with A_k^out restricted to l outside G. An overlap of at least 1 - eps needs n >= 2 a_k / eps, a_k = m A_k(m).
+#
+# index = "robust": for a correlation matrix the (l, k) entry of the perturbation in the eigenbasis is the mean of the
+#   influence values u_lk = xi_l xi_k - (lambda_k + lambda_l)/2 sum_a z_a^2 v_la v_ka (Konishi, 1979), xi = V'z, so
+#   lambda_k lambda_l is replaced by Var(u_lk) across observations: no Gaussian assumption.
+# index = "highdim": for p of the order of n or larger.  A spike ell over a flat bulk b has squared cosine
+#   c^2 = (1 - g/(x-1)^2) / (1 + g/(x-1)), x = ell/b, g = p/m, with its population direction (Paul, 2007), and two halves
+#   have overlap c^2.  The bulk part of Anderson's sum is the first-order term of 1 - c^2; the gaps between spikes enter
+#   through the population spikes of bbp_population.
 
 .mp_edge <- function(p, n) (1 + sqrt(p / n))^2
 
@@ -27,6 +35,20 @@
   }
   V
 }
+
+.robust_var <- function(X, lambda, vectors, kmax) {
+  Z <- scale(X); n <- nrow(Z)
+  XI <- Z %*% vectors; Z2 <- Z^2
+  R <- matrix(0, kmax, length(lambda))
+  for (k in seq_len(kmax)) {
+    W <- Z2 %*% (vectors * vectors[, k])
+    U <- XI * XI[, k] - sweep(W, 2, 0.5 * (lambda[k] + lambda), `*`)
+    R[k, ] <- colMeans(U^2) - colMeans(U)^2
+  }
+  R
+}
+
+.paul_c2 <- function(x, g) ifelse(x > 1 + sqrt(g), (1 - g / (x - 1)^2) / (1 + g / (x - 1)), 0)
 
 .group <- function(V, kmax, tau) {
   groups <- list(); g <- 1L
@@ -72,6 +94,9 @@ bbp_population <- function(lambda, n, p) {
 #' @param eps target: a split-half overlap of at least \code{1 - eps}.
 #' @param center,scale. passed to \code{scale}; the defaults give the correlation matrix, as in sigPCA.
 #' @param debias \code{"none"} uses the sample eigenvalues (conservative); \code{"bbp"} uses \code{bbp_population}.
+#' @param index \code{"anderson"} (Gaussian, fixed p); \code{"robust"} replaces \code{lambda_k lambda_l} by the variance
+#'   of the influence values of the correlation matrix, computed from the data; \code{"highdim"} uses the
+#'   high-dimensional limit of an isolated spike over the bulk, for p of the order of n or larger.
 #' @param sig optional result of \code{sigPCA::sigPCA} or \code{sigPCA::sigPCA_mp} on the same data; its
 #'   significant components are reported alongside.
 #' @return an object of class \code{stabPCA}: a list with \code{table} (one row per component),
@@ -90,8 +115,8 @@ bbp_population <- function(lambda, n, p) {
 #' res$table
 #' @export
 stabPCA <- function(data, k_max = NULL, tau = 0.1, eps = 0.1, center = TRUE, scale. = TRUE,
-                    debias = c("none", "bbp"), sig = NULL) {
-  debias <- match.arg(debias)
+                    debias = c("none", "bbp"), sig = NULL, index = c("anderson", "robust", "highdim")) {
+  debias <- match.arg(debias); index <- match.arg(index)
   X <- .prepare(data, center, scale.)
   n <- nrow(X); p <- ncol(X)
   e <- eigen(stats::cov(X), symmetric = TRUE)
@@ -105,15 +130,36 @@ stabPCA <- function(data, k_max = NULL, tau = 0.1, eps = 0.1, center = TRUE, sca
   if (is.null(k_max)) k_max <- max(length(sigc), 1)
   k_max <- max(1, min(k_max, length(lambda) - 1))
   m <- n / 2
-  lam_used <- if (debias == "bbp") bbp_population(lambda, n, p) else lambda
+  lam_used <- if (debias == "bbp" || index == "highdim") bbp_population(lambda, n, p) else lambda
   V <- .pair_var(lam_used, k_max, m)
-  A <- rowSums(V)
+  bulk <- numeric(k_max)
+  if (index == "robust") {
+    num <- .robust_var(X, lambda, e$vectors, k_max)
+    V <- num / (m * outer(lam_used[seq_len(k_max)], lam_used, `-`)^2)
+    V[cbind(seq_len(k_max), seq_len(k_max))] <- 0
+  } else if (index == "highdim") {
+    s <- sum(lambda > edge)
+    b <- if (s < p) lam_used[min(s + 1, p)] else 1
+    x <- lam_used[seq_len(k_max)] / b
+    bulk <- 1 - .paul_c2(x, p / m)
+    bulk[seq_len(k_max) > s] <- 1
+    V[, seq_along(lambda) > s] <- 0
+  }
+  A <- if (index == "highdim") 1 - (1 - bulk) * (1 - rowSums(V)) else rowSums(V)
+  n_req <- ceiling(2 * m * A / eps)
+  if (index == "highdim") n_req <- vapply(seq_len(k_max), function(k) {
+    f <- function(nn) .paul_c2(x[k], 2 * p / nn) * (1 - sum(V[k, ]) * m / (nn / 2)) - (1 - eps)
+    if (k > s || f(1e9) < 0) return(NA_real_)
+    lo <- 2; hi <- 1e9
+    while (hi - lo > 1) { mid <- floor((lo + hi) / 2); if (f(mid) >= 0) hi <- mid else lo <- mid }
+    hi
+  }, numeric(1))
   groups <- .group(V, k_max, tau)
   gid <- integer(k_max)
   for (i in seq_along(groups)) gid[groups[[i]]] <- i
   sub <- do.call(rbind, lapply(seq_along(groups), function(i) {
     G <- groups[[i]]
-    Aout <- vapply(G, function(k) sum(V[k, -G]), numeric(1))
+    Aout <- vapply(G, function(k) sum(V[k, -G]) + bulk[k], numeric(1))
     data.frame(group = i, components = paste(G, collapse = "-"), size = length(G),
                predicted_overlap_sq = 1 - 2 * sum(Aout) / length(G),
                n_required = ceiling(4 * m * sum(Aout) / length(G) / (2 * eps - eps^2)))
@@ -121,12 +167,13 @@ stabPCA <- function(data, k_max = NULL, tau = 0.1, eps = 0.1, center = TRUE, sca
   tab <- data.frame(k = seq_len(k_max), eigenvalue = lambda[seq_len(k_max)],
                     significant = seq_len(k_max) %in% sigc,
                     A_half = A, predicted_overlap = 1 - A, predicted_overlap_sq = 1 - 2 * A,
-                    group = gid, n_required = ceiling(2 * m * A / eps))
+                    group = gid, n_required = n_req)
   tab$reproducible <- tab$significant & tab$predicted_overlap >= 1 - eps & sub$size[tab$group] == 1
   structure(list(table = tab, subspaces = sub, eigenvalues = lambda,
                  vectors = e$vectors[, seq_len(k_max), drop = FALSE],
                  mp_bounds = list(lambda_min = (1 - sqrt(p / n))^2, lambda_max = edge),
-                 significant_components = sigc, n = n, p = p, tau = tau, eps = eps, debias = debias),
+                 significant_components = sigc, n = n, p = p, tau = tau, eps = eps, debias = debias,
+                 index = index),
             class = "stabPCA")
 }
 

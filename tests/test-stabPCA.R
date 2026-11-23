@@ -34,4 +34,26 @@ stopifnot(identical(stabPCA(X, sig = fake_sig)$significant_components, 1:3))
 Xz <- cbind(X[, 1:20], 1)
 w <- tryCatch(stabPCA(Xz, k_max = 2), warning = function(w) "warned")
 stopifnot(identical(w, "warned"))
+
+# robust index: Gaussian data agree with Anderson's index; heavy tails raise it
+rob <- stabPCA(X, k_max = 4, index = "robust")
+stopifnot(all(abs(rob$table$predicted_overlap[1:2] - res$table$predicted_overlap[1:2]) < 0.02))
+stopifnot(all(abs(obs$individual[1:2] - rob$table$predicted_overlap[1:2]) < 0.05))
+Xt <- X / sqrt(rchisq(n, df = 5) / 5)                                          # multivariate t, 5 degrees of freedom
+rt_ <- stabPCA(Xt, k_max = 2, index = "robust"); at_ <- stabPCA(Xt, k_max = 2)
+stopifnot(all(rt_$table$A_half > at_$table$A_half))
+obst <- splithalf_overlaps(Xt, k_max = 2, n_splits = 10)$individual
+stopifnot(all(abs(obst - rt_$table$predicted_overlap) < 0.03))                 # Anderson's index is off by 0.05-0.10 here
+
+# high-dimensional index at p > n/2: closer to the split-half overlaps than Anderson's
+set.seed(3)
+n2 <- 400; p2 <- 800
+ell2 <- c(60, 30, rep(1, p2 - 2))
+Q2 <- qr.Q(qr(matrix(rnorm(p2 * p2), p2)))
+X2 <- matrix(rnorm(n2 * p2), n2) %*% (t(Q2) * sqrt(ell2))
+obs2 <- splithalf_overlaps(X2, k_max = 2, n_splits = 10)$individual
+hd <- stabPCA(X2, k_max = 2, index = "highdim"); an <- stabPCA(X2, k_max = 2)
+stopifnot(all(abs(obs2 - hd$table$predicted_overlap) < 0.03))
+stopifnot(mean(abs(obs2 - hd$table$predicted_overlap)) <= mean(abs(obs2 - an$table$predicted_overlap)))
+stopifnot(all(is.finite(hd$table$n_required)), all(hd$table$n_required > 0))
 cat("stabPCA tests passed\n")

@@ -41,6 +41,10 @@ res$subspaces                # groups of mixing components and their predicted s
 sig <- sigPCA::sigPCA(X, method = "mp")
 stabPCA(X, sig = sig)
 
+# correlation matrices of non-Gaussian data, and p of the order of n or larger
+stabPCA(X, index = "robust")
+stabPCA(X, index = "highdim")
+
 # population correction of the spikes, and an empirical check
 stabPCA(X, debias = "bbp")
 obs <- splithalf_overlaps(X, k_max = 10, n_splits = 20)
@@ -59,26 +63,44 @@ $$A_k(m) = \frac1m\sum_{l\neq k}\frac{\lambda_k\lambda_l}{(\lambda_k-\lambda_l)^
   predicted overlap $\mathrm{tr}(P_1P_2)/|G|$.
 - **Sample size.** An overlap of at least $1-\varepsilon$ needs $n \ge 2a_k/\varepsilon$, where $a_k = mA_k(m)$. The
   plug-in estimate is conservative.
+- **Non-Gaussian data** (`index = "robust"`). For a correlation matrix the perturbation of entry $(l,k)$ in the
+  eigenbasis is the mean of the influence values $u_{lk} = \xi_l\xi_k - \tfrac12(\lambda_k+\lambda_l)\sum_a z_a^2v_{la}v_{ka}$
+  (Konishi, 1979); their variance across observations replaces $\lambda_k\lambda_l$. On multivariate-$t$ data with five
+  degrees of freedom Anderson's index overstates the split-half overlap by 0.05 to 0.10, and the robust index is within 0.01.
+- **High dimension** (`index = "highdim"`). An isolated spike $\ell$ over a flat bulk $b$ has squared cosine
+  $c^2 = (1-g/(x-1)^2)/(1+g/(x-1))$, $x = \ell/b$, $g = p/m$, with its population direction (Paul, 2007), so two halves
+  have overlap $c^2$. The bulk part of Anderson's sum is the first-order term of $1-c^2$; the full form is better when
+  $p/n$ is large.
 - **Bulk.** In the bulk the gaps repel linearly, the fluctuation has a tail of index 1 and no mean, and
   eigenvectors are not reproducible.
 
 ## Validation
 
-Four breast-cancer cohorts (2,000 most variable genes, 20 random splits into halves):
+Eight breast-cancer cohorts (2,000 most variable genes, 20 random splits into halves). Mean absolute error of the
+predicted split-half overlap on the isolated components among the first 14. GSE25066, GSE20685, GSE2034 and GSE7390
+were analysed only after the criterion was fixed.
 
-| Cohort | Tumours | Platform | Mean error of the predicted split-half overlap, isolated components among the first 14 |
-|---|---|---|---|
-| SCAN-B (GSE96058) | 3,273 | RNA-seq | 0.009 |
-| TCGA-BRCA | 1,097 | RNA-seq | 0.024 (0.019 with `debias = "bbp"`) |
-| METABRIC | 1,980 | Illumina HT-12 | 0.026 (0.023) |
-| GSE87049 (Mexico) | 124 | Affymetrix Gene 1.0 ST | one reproducible component at p = 2,000 |
+| Cohort | Tumours | Platform | `anderson` | `robust` | `highdim` |
+|---|---|---|---|---|---|
+| SCAN-B (GSE96058) | 3,273 | RNA-seq | 0.006 | 0.011 | 0.004 |
+| METABRIC | 1,980 | Illumina HT-12 | 0.020 | 0.019 | 0.016 |
+| TCGA-BRCA | 1,097 | RNA-seq | 0.023 | 0.016 | 0.017 |
+| GSE25066 | 508 | Affymetrix U133A | 0.038 | | 0.023 |
+| GSE20685 | 327 | Affymetrix U133 Plus 2.0 | 0.056 | | 0.019 |
+| GSE2034 | 286 | Affymetrix U133A | 0.024 | | 0.007 |
+| GSE7390 | 198 | Affymetrix U133A | 0.044 | | 0.016 |
+| GSE87049 (Mexico) | 124 | Affymetrix Gene 1.0 ST | one partly reproducible component at p = 2,000 | | |
+
+Over the 47 components of the eight cohorts with predicted overlap at least 0.5, predicted and observed overlaps have
+correlation 0.96, and the prediction never exceeds the observed overlap by more than 0.03.
 
 In SCAN-B, components 10 and 11 have a mean squared overlap of 0.46 each, and their plane 0.85, against a
 predicted 0.84.
 
 ## Citation
 
-C. Galindo and E. Hernández-Lemus, *Which eigenvectors of a co-expression matrix are reproducible?*, manuscript, 2026.
+C. Galindo and E. Hernández-Lemus, *Significant is not reproducible: level repulsion and the eigenvectors of gene
+co-expression matrices*, manuscript, 2026.
 
 ## License
 
