@@ -9,6 +9,8 @@
 * New `expected_overlap()`, the overlap law for two samples of any sizes sharing any number of observations, and
   `anderson_index()`.
 * `splithalf_overlaps()` gains `batch`: halves formed along sites or batches, to tell replication from stability.
+* New `markov_overlaps()`: the whole matrix of predicted squared overlaps between the components of two samples (transition
+  matrix of the Markov chain of eigenvector mass), which predicts the subspaces of mixing components beyond first order.
 * New `batch_overlap()`: predicted overlap across batches from the spectrum, the influence values and the batch labels,
   for a given bipartition (fixed batches) or on average over random assignments (the batch part of the fluctuation is
   averaged over the effective number of batches `n^2 / sum(n_b^2)`, Kish's design effect).

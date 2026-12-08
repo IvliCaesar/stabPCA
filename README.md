@@ -54,6 +54,7 @@ plot_stabPCA(res, observed = obs$individual)
 # replication across sites or batches, and the overlap law for any two samples
 splithalf_overlaps(X, k_max = 10, batch = site)   # observed
 batch_overlap(X, site, k_max = 10)                # predicted, no half diagonalized
+markov_overlaps(res$eigenvalues, n1 = nrow(X) / 2, n2 = nrow(X) / 2, k_max = 10)   # matrix of squared overlaps
 expected_overlap(res$eigenvalues, n1 = 500, n2 = Inf, k_max = 5)
 ```
 
