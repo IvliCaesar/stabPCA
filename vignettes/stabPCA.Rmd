@@ -81,8 +81,14 @@ x_batch <- x
 x_batch[site %in% c("site1", "site2", "site3"), 1:20] <- x_batch[site %in% c("site1", "site2", "site3"), 1:20] + 1.5
 random <- splithalf_overlaps(x_batch, k_max = 3, n_splits = 10)$individual
 by_site <- splithalf_overlaps(x_batch, k_max = 3, n_splits = 10, batch = site)$individual
-round(rbind(random, by_site), 3)
+predicted <- batch_overlap(x_batch, site, k_max = 3)$predicted_overlap
+round(rbind(random, by_site, predicted), 3)
 ```
+
+`batch_overlap()` predicts the overlap across sites from the spectrum, the influence values and the labels, without
+diagonalizing any half. The batch part of the fluctuation is averaged over the effective number of batches
+$B_{m eff} = n^2/\sum_b n_b^2$, not over the $n$ observations: for replication across centers, the number of centers
+matters as much as the number of samples.
 
 A component that passes `stabPCA` is stable under sampling; whether it replicates across sites is answered by the
 second line.

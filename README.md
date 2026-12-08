@@ -52,7 +52,8 @@ obs <- splithalf_overlaps(X, k_max = 10, n_splits = 20)
 plot_stabPCA(res, observed = obs$individual)
 
 # replication across sites or batches, and the overlap law for any two samples
-splithalf_overlaps(X, k_max = 10, batch = site)
+splithalf_overlaps(X, k_max = 10, batch = site)   # observed
+batch_overlap(X, site, k_max = 10)                # predicted, no half diagonalized
 expected_overlap(res$eigenvalues, n1 = 500, n2 = Inf, k_max = 5)
 ```
 

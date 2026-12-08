@@ -122,3 +122,25 @@ test_that("plot_stabPCA returns a ggplot", {
   expect_s3_class(plot_stabPCA(res), "ggplot")
   expect_s3_class(plot_stabPCA(res, observed = c(0.9, 0.8)), "ggplot")
 })
+
+test_that("batch_overlap predicts the overlap across batches", {
+  set.seed(8)
+  n <- 1200; p <- 80
+  site <- rep(paste0("s", 1:12), each = 100)
+  x <- spiked(n, c(12, 6, 3, rep(1, p - 3)), seed = 9)
+  shift <- matrix(rnorm(12 * p, sd = 0.25), 12)            # site effects on every gene
+  x <- x + shift[match(site, paste0("s", 1:12)), ]
+  half1 <- paste0("s", 1:6)
+  pr <- batch_overlap(x, site, k_max = 3, half1 = half1)
+  m1 <- site %in% half1
+  v <- function(y) eigen(cor(y), symmetric = TRUE)$vectors[, 1:3]
+  obs <- abs(colSums(v(x[m1, ]) * v(x[!m1, ])))
+  expect_lt(max(abs(pr$predicted_overlap - obs)), 0.05)
+  rnd <- batch_overlap(x, site, k_max = 3)
+  expect_equal(rnd$B_eff, 12)
+  set.seed(81)
+  obs_rnd <- splithalf_overlaps(x, k_max = 3, n_splits = 20, batch = site, tolerance = 0.01)$individual
+  expect_lt(max(abs(rnd$predicted_overlap - obs_rnd)), 0.06)
+  expect_error(batch_overlap(x, site[-1]), "one label")
+  expect_error(batch_overlap(x, site, half1 = unique(site)), "some but not all")
+})
