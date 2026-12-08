@@ -58,11 +58,17 @@ With $m$ observations, the $k$-th sample eigenvector fluctuates with variance (A
 $$A_k(m) = \frac1m\sum_{l\neq k}\frac{\lambda_k\lambda_l}{(\lambda_k-\lambda_l)^2}.$$
 
 - **Single components.** The expected overlap between eigenvectors computed on two halves is $1 - A_k(n/2)$.
-- **Subspaces.** Two close eigenvalues mix their eigenvectors, but the plane they span is controlled only by the
-  gaps to the rest of the spectrum. Components whose mutual term exceeds `tau` are reported together, with the
-  predicted overlap $\mathrm{tr}(P_1P_2)/|G|$.
-- **Sample size.** An overlap of at least $1-\varepsilon$ needs $n \ge 2a_k/\varepsilon$, where $a_k = mA_k(m)$. The
-  plug-in estimate is conservative.
+- **Subspaces.** Close eigenvalues mix their eigenvectors, but the subspace they span is controlled only by the
+  gaps to the rest of the spectrum. Components linked by a pairwise term of $A_k(n/2)$ of at least `tau` are grouped
+  (connected components) and reported together, with the predicted overlap
+  $\mathrm{tr}(P_1P_2)/|G| = 1 - \tfrac{2}{|G|}\sum_{k\in G}A_k^{\rm out}(n/2)$.
+- **Detectability.** A component counted above the edge with $n$ observations can fall below the BBP threshold of a half;
+  `detectable_half` flags it, and such a component is never reported as reproducible.
+- **Sample size, three targets.** Two samples of sizes $n_1$, $n_2$ sharing $r$ observations have expected overlap
+  $1 - \tfrac{a_k}{2}(n_1^{-1} + n_2^{-1} - 2r/(n_1n_2))$, $a_k = mA_k(m)$. An overlap of at least $1-\varepsilon$ needs
+  $n \ge 2a_k/\varepsilon$ between two halves of one study (`n_split_half`), $n \ge a_k/\varepsilon$ between two studies
+  of size $n$ (`n_two_studies`) and $n \ge a_k/(2\varepsilon)$ between one study and the population (`n_population`);
+  `target` chooses which one `n_required` reports. The plug-in estimate is conservative.
 - **Non-Gaussian data** (`index = "robust"`). For a correlation matrix the perturbation of entry $(l,k)$ in the
   eigenbasis is the mean of the influence values $u_{lk} = \xi_l\xi_k - \tfrac12(\lambda_k+\lambda_l)\sum_a z_a^2v_{la}v_{ka}$
   (Konishi, 1979); their variance across observations replaces $\lambda_k\lambda_l$. On multivariate-$t$ data with five
@@ -91,8 +97,14 @@ were analysed only after the criterion was fixed.
 | GSE7390 | 198 | Affymetrix U133A | 0.044 | | 0.016 |
 | GSE87049 (Mexico) | 124 | Affymetrix Gene 1.0 ST | one partly reproducible component at p = 2,000 | | |
 
-Over the 47 components of the eight cohorts with predicted overlap at least 0.5, predicted and observed overlaps have
-correlation 0.96, and the prediction never exceeds the observed overlap by more than 0.03.
+Over the 47 components of the eight cohorts with predicted overlap at least 0.5, the mean absolute error is 0.035 and
+the prediction never exceeds the observed overlap by more than 0.03; on the 24 components predicted to reach 0.8 the
+error is 0.015, and all of them reached 0.8.
+
+**Stability is not replication.** The prediction refers to random halves, which share the sites and batches of the
+cohort. In METABRIC, components 3 to 6 have split-half overlaps above 0.87 and fall to 0.12–0.34 between halves formed
+by processing sub-cohort, while the span of the first six is kept (0.85–0.91). Where samples come from several sites or
+batches, check `splithalf_overlaps` on halves formed along them.
 
 In SCAN-B, components 10 and 11 have a mean squared overlap of 0.46 each, and their plane 0.85, against a
 predicted 0.84.

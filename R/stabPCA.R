@@ -4,7 +4,10 @@
 #   A_k(m) = (1/m) sum_{l != k} lambda_k lambda_l / (lambda_k - lambda_l)^2,   m = sample size.
 # Between eigenvectors computed on two independent halves (m = n/2) the expected overlap is 1 - A_k(n/2).
 # Close eigenvalues mix; the subspace G they span has expected tr(P1 P2)/|G| = 1 - (2/|G|) sum_{k in G} A_k^out,
-# with A_k^out restricted to l outside G. An overlap of at least 1 - eps needs n >= 2 a_k / eps, a_k = m A_k(m).
+# with A_k^out restricted to l outside G. Two samples of sizes n1, n2 sharing r observations have expected overlap
+#   1 - (a_k / 2) (1/n1 + 1/n2 - 2 r / (n1 n2)),   a_k = m A_k(m),
+# so an overlap of at least 1 - eps needs n >= 2 a_k / eps between two halves of one study, n >= a_k / eps between two
+# studies of size n, and n >= a_k / (2 eps) between one study and the population.
 #
 # index = "robust": for a correlation matrix the (l, k) entry of the perturbation in the eigenbasis is the mean of the
 #   influence values u_lk = xi_l xi_k - (lambda_k + lambda_l)/2 sum_a z_a^2 v_la v_ka (Konishi, 1979), xi = V'z, so
@@ -12,7 +15,7 @@
 # index = "highdim": for p of the order of n or larger.  A spike ell over a flat bulk b has squared cosine
 #   c^2 = (1 - g/(x-1)^2) / (1 + g/(x-1)), x = ell/b, g = p/m, with its population direction (Paul, 2007), and two halves
 #   have overlap c^2.  The bulk part of Anderson's sum is the first-order term of 1 - c^2; the gaps between spikes enter
-#   through the population spikes of bbp_population.
+#   through the population spikes of bbp_population, with the weight 1 / (1 - g/(x-1)^2) of Paul (2007), Theorem 5.
 
 .mp_edge <- function(p, n) (1 + sqrt(p / n))^2
 
@@ -50,13 +53,28 @@
 
 .paul_c2 <- function(x, g) ifelse(x > 1 + sqrt(g), (1 - g / (x - 1)^2) / (1 + g / (x - 1)), 0)
 
+# components k, l (k, l <= kmax) are linked when the pairwise term V[k, l] of A_k(n/2) is at least tau; the groups are the
+# connected components of this graph, in order of their first member
 .group <- function(V, kmax, tau) {
-  groups <- list(); g <- 1L
-  if (kmax > 1) for (k in 2:kmax) {
-    if (V[k - 1, k] > tau) g <- c(g, k) else { groups[[length(groups) + 1]] <- g; g <- k }
+  lab <- seq_len(kmax)
+  if (kmax > 1) repeat {
+    changed <- FALSE
+    for (k in seq_len(kmax)) for (l in seq_len(kmax)) {
+      if (k != l && V[k, l] >= tau && lab[k] != lab[l]) {
+        lo <- min(lab[k], lab[l]); lab[lab == lab[k] | lab == lab[l]] <- lo; changed <- TRUE
+      }
+    }
+    if (!changed) break
   }
-  groups[[length(groups) + 1]] <- g
-  groups
+  lapply(sort(unique(lab)), function(z) which(lab == z))
+}
+
+# smallest n with f(n) >= 0 for f increasing in n; NA if not reached below 1e9
+.solve_n <- function(f) {
+  if (!is.finite(f(1e9)) || f(1e9) < 0) return(NA_real_)
+  lo <- 2; hi <- 1e9
+  while (hi - lo > 1) { mid <- floor((lo + hi) / 2); if (f(mid) >= 0) hi <- mid else lo <- mid }
+  hi
 }
 
 #' Population spectrum estimated from a sample spectrum
@@ -74,7 +92,7 @@ bbp_population <- function(lambda, n, p) {
   s <- sum(lambda > .mp_edge(p, n))
   if (s == 0) return(rep(1, length(lambda)))
   b <- 1
-  for (it in 1:50) {
+  for (it in 1:200) {
     cc <- lambda[1:s] + b - g * b
     ell <- (cc + sqrt(pmax(cc^2 - 4 * lambda[1:s] * b, 0))) / 2
     b <- (p - sum(ell)) / (p - s)
@@ -90,8 +108,13 @@ bbp_population <- function(lambda, n, p) {
 #'
 #' @param data numeric matrix or data frame, observations in rows and variables in columns (as in sigPCA).
 #' @param k_max number of leading components to analyse; by default those above the Marchenko-Pastur edge.
-#' @param tau threshold on the mutual term of two consecutive components above which they are grouped.
-#' @param eps target: a split-half overlap of at least \code{1 - eps}.
+#' @param tau threshold on the pairwise term of two components of \code{A_k(n/2)}; components linked by a term of at
+#'   least \code{tau} are grouped (connected components), and each group is reported as a subspace.
+#' @param eps target: an overlap of at least \code{1 - eps}.
+#' @param target the overlap that \code{n_required} refers to: \code{"split_half"} (two halves of one study),
+#'   \code{"two_studies"} (two independent studies of the same size) or \code{"population"} (one study against the
+#'   population eigenvector). The table reports all three as \code{n_split_half}, \code{n_two_studies},
+#'   \code{n_population}.
 #' @param center,scale. passed to \code{scale}; the defaults give the correlation matrix, as in sigPCA.
 #' @param debias \code{"none"} uses the sample eigenvalues (conservative); \code{"bbp"} uses \code{bbp_population}.
 #' @param index \code{"anderson"} (Gaussian, fixed p); \code{"robust"} replaces \code{lambda_k lambda_l} by the variance
@@ -99,7 +122,9 @@ bbp_population <- function(lambda, n, p) {
 #'   high-dimensional limit of an isolated spike over the bulk, for p of the order of n or larger.
 #' @param sig optional result of \code{sigPCA::sigPCA} or \code{sigPCA::sigPCA_mp} on the same data; its
 #'   significant components are reported alongside.
-#' @return an object of class \code{stabPCA}: a list with \code{table} (one row per component),
+#' @return an object of class \code{stabPCA}: a list with \code{table} (one row per component; the column
+#'   \code{detectable_half} is \code{FALSE} when the population spike, from \code{bbp_population}, lies below the
+#'   threshold \code{1 + sqrt(2 p / n)} of a half, so that the component cannot be reproduced between halves at any gap),
 #'   \code{subspaces}, \code{eigenvalues}, \code{vectors}, \code{mp_bounds}, \code{significant_components},
 #'   \code{n}, \code{p}.
 #' @references Anderson, T. W. (1963). Asymptotic theory for principal component analysis.
@@ -115,8 +140,9 @@ bbp_population <- function(lambda, n, p) {
 #' res$table
 #' @export
 stabPCA <- function(data, k_max = NULL, tau = 0.1, eps = 0.1, center = TRUE, scale. = TRUE,
-                    debias = c("none", "bbp"), sig = NULL, index = c("anderson", "robust", "highdim")) {
-  debias <- match.arg(debias); index <- match.arg(index)
+                    debias = c("none", "bbp"), sig = NULL, index = c("anderson", "robust", "highdim"),
+                    target = c("split_half", "two_studies", "population")) {
+  debias <- match.arg(debias); index <- match.arg(index); target <- match.arg(target)
   X <- .prepare(data, center, scale.)
   n <- nrow(X); p <- ncol(X)
   e <- eigen(stats::cov(X), symmetric = TRUE)
@@ -145,15 +171,32 @@ stabPCA <- function(data, k_max = NULL, tau = 0.1, eps = 0.1, center = TRUE, sca
     bulk[seq_len(k_max) > s] <- 1
     V[, seq_along(lambda) > s] <- 0
   }
-  A <- if (index == "highdim") 1 - (1 - bulk) * (1 - rowSums(V)) else rowSums(V)
-  n_req <- ceiling(2 * m * A / eps)
-  if (index == "highdim") n_req <- vapply(seq_len(k_max), function(k) {
-    f <- function(nn) .paul_c2(x[k], 2 * p / nn) * (1 - sum(V[k, ]) * m / (nn / 2)) - (1 - eps)
-    if (k > s || f(1e9) < 0) return(NA_real_)
-    lo <- 2; hi <- 1e9
-    while (hi - lo > 1) { mid <- floor((lo + hi) / 2); if (f(mid) >= 0) hi <- mid else lo <- mid }
-    hi
-  }, numeric(1))
+  # high dimension: the gaps between spikes carry the weight 1 / (1 - g/(x-1)^2) of Paul's Theorem 5
+  wP <- function(xx, gg) 1 / pmax(1 - gg / (xx - 1)^2, 1e-9)
+  A <- if (index == "highdim") 1 - (1 - bulk) * (1 - rowSums(V) * wP(x, p / m)) else rowSums(V)
+  # a_k = m A_k(m); targets: split half 2 a / eps, two studies a / eps, population a / (2 eps)
+  a <- m * A
+  w <- c(split_half = 2, two_studies = 1, population = 0.5)
+  n_t <- sapply(names(w), function(t) ceiling(w[[t]] * a / eps))
+  if (index == "highdim") {
+    a_spk <- m * rowSums(V)
+    n_t <- sapply(names(w), function(t) vapply(seq_len(k_max), function(k) {
+      if (k > s) return(NA_real_)
+      f <- function(nn) {
+        gg <- if (t == "split_half") 2 * p / nn else p / nn
+        cf <- switch(t, split_half = .paul_c2(x[k], gg), two_studies = .paul_c2(x[k], gg),
+                     population = sqrt(.paul_c2(x[k], gg)))
+        cf * (1 - w[[t]] * a_spk[k] / nn * wP(x[k], gg)) - (1 - eps)
+      }
+      .solve_n(f)
+    }, numeric(1)))
+  }
+  n_t <- matrix(n_t, nrow = k_max, dimnames = list(NULL, names(w)))
+  n_req <- n_t[, target]
+  # detectability in a half: population spike above the threshold 1 + sqrt(p / (n/2)) in units of the bulk
+  pop <- bbp_population(lambda, n, p); s0 <- sum(lambda > edge)
+  bl <- if (s0 < length(pop)) pop[s0 + 1] else 1
+  det_half <- seq_len(k_max) <= s0 & (pop[seq_len(k_max)] / bl > 1 + sqrt(p / m))
   groups <- .group(V, k_max, tau)
   gid <- integer(k_max)
   for (i in seq_along(groups)) gid[groups[[i]]] <- i
@@ -167,13 +210,16 @@ stabPCA <- function(data, k_max = NULL, tau = 0.1, eps = 0.1, center = TRUE, sca
   tab <- data.frame(k = seq_len(k_max), eigenvalue = lambda[seq_len(k_max)],
                     significant = seq_len(k_max) %in% sigc,
                     A_half = A, predicted_overlap = 1 - A, predicted_overlap_sq = 1 - 2 * A,
-                    group = gid, n_required = n_req)
-  tab$reproducible <- tab$significant & tab$predicted_overlap >= 1 - eps & sub$size[tab$group] == 1
+                    group = gid, detectable_half = det_half, n_required = n_req,
+                    n_split_half = n_t[, "split_half"], n_two_studies = n_t[, "two_studies"],
+                    n_population = n_t[, "population"])
+  tab$reproducible <- tab$significant & tab$detectable_half & tab$predicted_overlap >= 1 - eps &
+    sub$size[tab$group] == 1
   structure(list(table = tab, subspaces = sub, eigenvalues = lambda,
                  vectors = e$vectors[, seq_len(k_max), drop = FALSE],
                  mp_bounds = list(lambda_min = (1 - sqrt(p / n))^2, lambda_max = edge),
                  significant_components = sigc, n = n, p = p, tau = tau, eps = eps, debias = debias,
-                 index = index),
+                 index = index, target = target),
             class = "stabPCA")
 }
 
@@ -184,6 +230,8 @@ print.stabPCA <- function(x, ...) {
   rep_k <- x$table$k[x$table$reproducible]
   cat(sprintf("Reproducible components (split-half overlap >= %.2f, isolated): %s\n", 1 - x$eps,
               if (length(rep_k)) paste(rep_k, collapse = ", ") else "none"))
+  nd <- x$table$k[x$table$significant & !x$table$detectable_half]
+  if (length(nd)) cat(sprintf("Significant but below the detection threshold of a half: %s\n", paste(nd, collapse = ", ")))
   multi <- x$subspaces[x$subspaces$size > 1, ]
   if (nrow(multi)) {
     cat("Components that mix; report them as subspaces:\n")
