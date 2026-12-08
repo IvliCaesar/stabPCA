@@ -26,7 +26,8 @@ Marchenko–Pastur test, but only 3 to 7 are recovered with overlap ≥ 0.9 from
 remotes::install_github("IvliCaesar/stabPCA")
 ```
 
-Base R only (`stats`, `graphics`).
+Depends on `stats` and `ggplot2` only, with the conventions of sigPCA: same input (`data`, `center`, `scale.`), the
+same `mp_bounds` and `significant_components`, and plots with `ggplot2`.
 
 ## Use
 
@@ -48,7 +49,11 @@ stabPCA(X, index = "highdim")
 # population correction of the spikes, and an empirical check
 stabPCA(X, debias = "bbp")
 obs <- splithalf_overlaps(X, k_max = 10, n_splits = 20)
-plot(res, observed = obs$individual)
+plot_stabPCA(res, observed = obs$individual)
+
+# replication across sites or batches, and the overlap law for any two samples
+splithalf_overlaps(X, k_max = 10, batch = site)
+expected_overlap(res$eigenvalues, n1 = 500, n2 = Inf, k_max = 5)
 ```
 
 ## What it computes
@@ -72,7 +77,10 @@ $$A_k(m) = \frac1m\sum_{l\neq k}\frac{\lambda_k\lambda_l}{(\lambda_k-\lambda_l)^
 - **Non-Gaussian data** (`index = "robust"`). For a correlation matrix the perturbation of entry $(l,k)$ in the
   eigenbasis is the mean of the influence values $u_{lk} = \xi_l\xi_k - \tfrac12(\lambda_k+\lambda_l)\sum_a z_a^2v_{la}v_{ka}$
   (Konishi, 1979); their variance across observations replaces $\lambda_k\lambda_l$. On multivariate-$t$ data with five
-  degrees of freedom Anderson's index overstates the split-half overlap by 0.05 to 0.10, and the robust index is within 0.01.
+  degrees of freedom (ten realizations, $n = 1000$, $p = 300$, spikes 40 and 20), the observed split-half overlaps range from
+  0.14 to 0.95 with the realization of the tails; Anderson's index predicts about 0.95 throughout and overstates the overlap by
+  up to 0.80, while the robust index has mean absolute error 0.007 (at most 0.017) wherever it predicts at least 0.5, and
+  predicts low overlap for the unstable components.
 - **High dimension** (`index = "highdim"`). An isolated spike $\ell$ over a flat bulk $b$ has squared cosine
   $c^2 = (1-g/(x-1)^2)/(1+g/(x-1))$, $x = \ell/b$, $g = p/m$, with its population direction (Paul, 2007), so two halves
   have overlap $c^2$. The bulk part of Anderson's sum is the first-order term of $1-c^2$; the full form is better when
@@ -84,9 +92,9 @@ $$A_k(m) = \frac1m\sum_{l\neq k}\frac{\lambda_k\lambda_l}{(\lambda_k-\lambda_l)^
 
 Eight breast-cancer cohorts (2,000 most variable genes, 20 random splits into halves). Mean absolute error of the
 predicted split-half overlap on the isolated components among the first 14. GSE25066, GSE20685, GSE2034 and GSE7390
-were analysed only after the criterion was fixed.
+were analyzed only after the criterion was fixed.
 
-| Cohort | Tumours | Platform | `anderson` | `robust` | `highdim` |
+| Cohort | Tumors | Platform | `anderson` | `robust` | `highdim` |
 |---|---|---|---|---|---|
 | SCAN-B (GSE96058) | 3,273 | RNA-seq | 0.006 | 0.011 | 0.004 |
 | METABRIC | 1,980 | Illumina HT-12 | 0.020 | 0.019 | 0.016 |

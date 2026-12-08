@@ -1,0 +1,8 @@
+bibentry(
+  bibtype = "Manual",
+  title = "{stabPCA}: Reproducibility of Principal Components from the Eigenvalue Spectrum",
+  author = c(person("César", "Galindo"), person("Enrique", "Hernández-Lemus")),
+  year = "2026",
+  note = "R package version 0.3.0",
+  url = "https://github.com/IvliCaesar/stabPCA"
+)

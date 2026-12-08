@@ -2,3 +2,7 @@
 ^README\.md$
 ^paper$
 ^\.github$
+^cran-comments\.md$
+^NEWS\.md$
+^.*\.Rproj$
+^\.Rproj\.user$

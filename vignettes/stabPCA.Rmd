@@ -1,0 +1,98 @@
+---
+title: "stabPCA: Reproducibility of Principal Components from the Eigenvalue Spectrum"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{stabPCA: Reproducibility of Principal Components from the Eigenvalue Spectrum}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height = 4)
+library(stabPCA)
+```
+
+# Significant is not reproducible
+
+The `sigPCA` package decides which eigenvalues of a correlation matrix exceed the Marchenko--Pastur edge. An
+eigenvalue above the edge is significant, but its eigenvector need not survive a change of sample. With $m$
+observations the $k$-th sample eigenvector fluctuates with variance (Anderson, 1963)
+
+$$A_k(m) = \frac1m\sum_{l\neq k}\frac{\lambda_k\lambda_l}{(\lambda_k-\lambda_l)^2},$$
+
+a sum of inverse squared gaps. A component far from its neighbors is reproduced between two halves of the data with
+overlap $1 - A_k(n/2)$; two close components mix, but the plane they span is reproduced.
+
+# A spiked example
+
+We simulate $600$ observations of $100$ variables with four spikes, the last two close to each other.
+
+```{r data}
+set.seed(1)
+n <- 600; p <- 100
+ell <- c(30, 15, 9, 8.6, rep(1, p - 4))
+Q <- qr.Q(qr(matrix(rnorm(p * p), p)))
+x <- matrix(rnorm(n * p), n) %*% (t(Q) * sqrt(ell))
+```
+
+The same input goes to `sigPCA` and to `stabPCA`; the significant components of `sigPCA` can be passed on.
+
+```{r stab}
+res <- stabPCA(x)
+res
+res$table[, c("k", "eigenvalue", "A_half", "predicted_overlap", "group", "detectable_half")]
+```
+
+The four components are significant. The first two are reproducible; the third and fourth mix and are reported as one
+subspace, whose predicted overlap is in `res$subspaces`.
+
+```{r check}
+obs <- splithalf_overlaps(x, k_max = 4, n_splits = 10, groups = list(3:4))
+round(obs$individual, 3)
+round(obs$subspace, 3)
+plot_stabPCA(res, observed = obs$individual)
+```
+
+# How many observations?
+
+Two samples of sizes $n_1$, $n_2$ sharing $r$ observations have mean overlap
+$1 - \frac{a_k}2(n_1^{-1} + n_2^{-1} - 2r/(n_1n_2))$, $a_k = mA_k(m)$. The table gives the observations needed for an
+overlap of at least $1 - \varepsilon$ for three targets: two halves of one study, two studies, and one study against the
+population.
+
+```{r size}
+res$table[, c("k", "n_split_half", "n_two_studies", "n_population")]
+expected_overlap(res$eigenvalues, n1 = 1000, n2 = Inf, k_max = 2)
+```
+
+The plug-in estimate uses sample eigenvalues, which are more dispersed than the population ones, and is conservative.
+For many more variables than observations, `index = "highdim"` uses the high-dimensional limit of a spike over the bulk
+(Paul, 2007); for heavy-tailed data, `index = "robust"` replaces $\lambda_k\lambda_l$ by the variance of the influence
+values of the correlation matrix (Konishi, 1979).
+
+# Stability is not replication
+
+Random halves share the sites and batches of the data, so a component driven by a batch is as stable as one driven by
+biology. When batch labels are known, halves formed along them separate the two.
+
+```{r batch}
+site <- rep(paste0("site", 1:6), each = 100)
+x_batch <- x
+x_batch[site %in% c("site1", "site2", "site3"), 1:20] <- x_batch[site %in% c("site1", "site2", "site3"), 1:20] + 1.5
+random <- splithalf_overlaps(x_batch, k_max = 3, n_splits = 10)$individual
+by_site <- splithalf_overlaps(x_batch, k_max = 3, n_splits = 10, batch = site)$individual
+round(rbind(random, by_site), 3)
+```
+
+A component that passes `stabPCA` is stable under sampling; whether it replicates across sites is answered by the
+second line.
+
+# References
+
+Anderson, T. W. (1963). Asymptotic theory for principal component analysis. *Ann. Math. Statist.* 34, 122--148.
+
+Konishi, S. (1979). Asymptotic expansions for the distributions of statistics based on the sample correlation matrix in
+principal component analysis. *Hiroshima Math. J.* 9, 647--700.
+
+Paul, D. (2007). Asymptotics of sample eigenstructure for a large dimensional spiked covariance model. *Statist. Sinica*
+17, 1617--1642.
